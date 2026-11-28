@@ -1,1 +1,30 @@
-
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      - run: go test ./...
+      - name: build
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          for a in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -trimpath -ldflags "-s -w -X main.version=$v" -o dist/dun-linux-$a .
+          done
+          cp install.sh dist/
+          (cd dist && sha256sum * > sha256sums.txt)
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # tag 从 git 推上来时新建 Release；如果 Release 已经在网页上建好（只差附件），就改成上传附件
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes \
+            || gh release upload "$GITHUB_REF_NAME" dist/* --clobber
